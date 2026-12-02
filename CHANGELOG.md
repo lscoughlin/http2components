@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.0 — in development
+
+- Version bump after the 0.35.0 source release. No other change yet.
+
 ## 0.35.0 — 2026-12-02 (source release)
 
 - This release is a source release. It has no binary artifacts.
