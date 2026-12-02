@@ -196,10 +196,12 @@ interoperability and conformance gates, the live gates, the real peer
 matrices, the Unix socket gate, the load stages and repeated runs of the
 suites that use threads. The WebSocket over HTTP/2 client (RFC 8441) is part
 of the run. The task `packages:check` did not run on Linux, because the image
-has no `lazbuild`. Version 0.34.1 changes the code of version 0.34.0 in two places
-(the read of a TLS alert after a failed write in the client, and the abortive
-close of the server). The Linux run did not use that code. The unit and
-integration suites ran on macOS arm64 on the code of 0.34.1. No test has run on Windows. The peer limitations and the
+has no `lazbuild`. Versions 0.34.1 and 0.35.0 change the code of version 0.34.0
+(the read of a TLS alert after a failed write in the client, the abortive
+close of the server, the read of the input buffer of an HTTP/2 connection and the
+clock of the HTTP/1.1 head limit). The Linux run did not use that code. The unit and
+integration suites ran on macOS arm64 on the code of 0.34.1. The common and server
+suites compile with range and overflow checks since 0.35.0. No test has run on Windows. The peer limitations and the
 open items are recorded in the [current verification
 record](doc/verification/current-status.md), the [Linux validation
 record](doc/verification/linux-validation-2026-11-20.md), the [Linux

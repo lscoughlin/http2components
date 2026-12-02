@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.35.0 — in development
+## 0.35.0 — 2026-12-02 (source release)
 
-- Version bump after the 0.34.1 source release.
+- This release is a source release. It has no binary artifacts.
+- This release fixes two defects of 0.34.1 in the server. It has no change of the API.
 
 ### Server
 
