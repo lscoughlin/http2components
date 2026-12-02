@@ -148,7 +148,9 @@ begin
         SetLength(FPreface, FPrefaceCount + Need);
       Move(FInput[0], FPreface[FPrefaceCount], Need);
       Inc(FPrefaceCount, Need);
-      Move(FInput[Need], FInput[0], FInputCount - Need);
+      // with no octet left, the index Need can be one past the buffer
+      if FInputCount > Need then
+        Move(FInput[Need], FInput[0], FInputCount - Need);
       Dec(FInputCount, Need);
     end;
     if FPrefaceCount < ClientPrefaceSize then
@@ -224,7 +226,9 @@ begin
   end;
   if Offset > 0 then
   begin
-    Move(FInput[Offset], FInput[0], Total - Offset);
+    // with no octet left, the index Offset can be one past the buffer
+    if Total > Offset then
+      Move(FInput[Offset], FInput[0], Total - Offset);
     Dec(FInputCount, Offset);
     if FInputCount = 0 then
       FInput := nil;

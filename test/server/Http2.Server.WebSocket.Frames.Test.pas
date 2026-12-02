@@ -258,7 +258,8 @@ begin
   AssertEquals('03 e9 62 79 65', Hex(WsBuildClosePayload(1001, 'bye')));
   AssertEquals(125, Length(WsBuildClosePayload(1000, StringOfChar('x', 123))));
   Raised := 0;
-  for Code in [1005, 1006, 1015, 1004, 1010, 2000, 5000, 0, 999] do
+  for Code in TArray<Integer>.Create(1005, 1006, 1015, 1004, 1010, 2000,
+    5000, 0, 999) do
     Expect(Code, '');
   Expect(1000, StringOfChar('x', 124));
   AssertEquals('every bad code and the long reason are refused', 10, Raised);

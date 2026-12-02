@@ -584,7 +584,9 @@ begin
   result := false;
   if FMode = cmHttp1 then
   begin
-    case FH1.IdleAction(nowsec, fLastOperation, FIdleSeconds, mormot.core.os.GetTickCount64,
+    // the HTTP/1.1 core stamps its deadlines with the SysUtils tick, so the
+    // check takes the same tick and not the mORMot2 tick of the sweep
+    case FH1.IdleAction(nowsec, fLastOperation, FIdleSeconds, SysUtils.GetTickCount64,
       FServer.Factory.HeaderTimeoutMs) of
       iaFlush:
         SendPendingOutput;
@@ -690,9 +692,11 @@ begin
     CloseAbortively;
     Exit;
   end;
+  // the HTTP/1.1 core stamps its deadlines with the SysUtils tick, so the check
+  // takes the same tick and not the mORMot2 tick of ANowMs
   if FMode = cmHttp1 then
     case FH1.IdleAction(Cardinal(ANowMs div 1000), fLastOperation,
-      FIdleSeconds, ANowMs, FServer.Factory.HeaderTimeoutMs) of
+      FIdleSeconds, SysUtils.GetTickCount64, FServer.Factory.HeaderTimeoutMs) of
       iaFlush: SendPendingOutput;
       iaClose: fOwner.ConnectionRemove(Handle);
     end;

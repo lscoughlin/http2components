@@ -62,7 +62,8 @@ type
     /// the close decision, given the octets the socket still holds
     function ClosePhase(const APendingWrite: Int64; const ANowSec: Cardinal;
       const ADrainSeconds: Cardinal): TH1ClosePhase;
-    /// the idle check of the connection
+    /// the idle check of the connection; ANowMs is the SysUtils tick, the
+    /// clock that the core uses for its stamps
     function IdleAction(const ANowSec, ALastOperationSec, AIdleSeconds: Cardinal;
       const ANowMs: QWord; const AHeadTimeoutMs: Integer): TH1IdleAction;
     property Core: TH1Core read FCore;

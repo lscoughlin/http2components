@@ -53,6 +53,7 @@ type
     procedure TestPipelinedRequestsAnswerInOrder;
     procedure TestOversizedHeadGets431AndClose;
     procedure TestSlowHeadGets408;
+    procedure TestSlowHeadIsNotAnsweredBeforeItsLimit;
     procedure TestHandlerExceptionBeforeTheHeadersGets500;
     procedure TestHandlerExceptionAfterTheHeadersCutsTheResponse;
     procedure TestFramingDefectGets400AndNoSecondAnswer;
@@ -422,6 +423,24 @@ begin
     AssertEquals(408, R.Status);
     AssertTrue(C.WaitClosed(ResponseMs));
     AssertEquals(0, FHandler.Calls);
+  finally
+    C.Free;
+  end;
+end;
+
+procedure THttp1LiveTest.TestSlowHeadIsNotAnsweredBeforeItsLimit;
+var
+  C: TRawHttp;
+  R: TRawResponse;
+begin
+  StartServer(LiveFactory(FHandlerRef).WithHeaderTimeout(3000));
+  C := TRawHttp.Create(FServer.Port);
+  try
+    C.Send('GET /hello HTTP/1.1' + CRLF + 'Host: a' + CRLF + 'X-A: b');
+    // the limit is 3 s, so nothing arrives in the first 1.5 s
+    AssertEquals('no answer before the limit', '', C.ReadSome(1500));
+    AssertTrue('a 408 answer after the limit', C.ReadResponse(False, 8000, R));
+    AssertEquals(408, R.Status);
   finally
     C.Free;
   end;

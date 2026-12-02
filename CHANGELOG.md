@@ -2,7 +2,24 @@
 
 ## 0.35.0 — in development
 
-- Version bump after the 0.34.1 source release. No other change yet.
+- Version bump after the 0.34.1 source release.
+
+### Server
+
+- Fix: an application that compiles the library with range checks (`-Cr`) lost HTTP/2
+  connections. A read that left no octet in the input buffer moved from an index one past
+  the buffer. The range error closed the connection, often before the response. The defect
+  is in 0.34.1.
+- Fix: the head time limit and the body time limits of an HTTP/1.1 request used two clocks.
+  The core stamped the request with the SysUtils tick, and the idle check of the async server
+  compared it with the mORMot2 tick. On macOS the two ticks have different bases. With a
+  5 s head limit and an incomplete request head, a build without overflow checks sent the
+  408 after 0.5 s, and a build with overflow checks (`-Co`) sent no answer in 40 s. The idle
+  check now takes the SysUtils tick. The defect is in 0.34.1.
+
+### Tests
+
+- The common and server test runs compile with range and overflow checks.
 
 ## 0.34.1 — 2026-11-21 (source release)
 

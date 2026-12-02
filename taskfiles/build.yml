@@ -210,6 +210,10 @@ vars:
       if [ "$2" = true ]; then
         printf '%s\n' "-Fu$(fpc_unit_root)/fcl-fpcunit"
         if [ "$1" = common-test ]; then cat "$FPCDIR/test-common.cfg"; else cat "$FPCDIR/test-all.cfg"; fi
+        # The common and server tests have range and overflow checks, because
+        # an application can compile the library with them. -B compiles each
+        # unit again, so no unit without the checks is used.
+        case $1 in common-test|server-test) printf '%s\n' "-B" "-Cr" "-Co" ;; esac
         if [ "$1" = client-test ]; then
           printf '%s\n' "-dUSE_OPENSSL" "-Futls/openssl/src"
           mormot_lines

@@ -103,6 +103,8 @@ type
     procedure TestServerSettingsIsTheFirstFrame;
     procedure TestWrongPrefaceIsRefused;
     procedure TestPrefaceSplitAcrossFeeds;
+    procedure TestPrefaceAloneInOneFeed;
+    procedure TestLaterFeedOfCompleteFrames;
     procedure TestSettingsIsAcknowledged;
     procedure TestInitialWindowChangeAdjustsOpenStreams;
     procedure TestHeadersSplitAtEveryByteStillArrives;
@@ -530,6 +532,25 @@ begin
   AssertEquals('the preface split across feeds is accepted', 1,
     FCore.OpenStreams);
   AssertEquals('the request arrived once', 1, FEvents.Requests);
+end;
+
+procedure TConnectionCoreTest.TestPrefaceAloneInOneFeed;
+begin
+  NewCore;
+  // the feed ends with no octet left; the test run has range checks
+  FCore.Feed(PrefaceBytes);
+  FCore.Feed(Pack(False, [RequestFrame(1)]));
+  AssertEquals('the request arrived', 1, FEvents.Requests);
+end;
+
+procedure TConnectionCoreTest.TestLaterFeedOfCompleteFrames;
+begin
+  NewCore;
+  FCore.Feed(Pack(True, [RequestFrame(1)]));
+  // a later feed that holds only complete frames fills the buffer exactly
+  FCore.Feed(Pack(False, [TFrame.Create(ftSettings, [ffAck], 0, nil)]));
+  FCore.Feed(Pack(False, [RequestFrame(3)]));
+  AssertEquals('both requests arrived', 2, FEvents.Requests);
 end;
 
 procedure TConnectionCoreTest.TestSettingsIsAcknowledged;
