@@ -49,9 +49,10 @@ begin
   for LIndex := 1 to cLargeParts do
     LText := LText + '<part n="' + IntToStr(LIndex) + '">' + LPart + '</part>';
   LText := LText + '</doc>';
+  Delete(LText, Pos(LPart, LText), Length(LText) - 20 * 1024 * 1024);
   LBytes := OctetsOf(LText);
   LText := '';
-  AssertTrue('the document is about 20 MB', Length(LBytes) > 20 * 1024 * 1024 - 1024);
+  AssertEquals('the document is 20 MiB', 20 * 1024 * 1024, Length(LBytes));
 
   LDoc := ReadXml(TStepReader.Create(LBytes, cReadChunkBytes));
   try
@@ -63,7 +64,7 @@ begin
       LChild := LChild.NextSibling;
     end;
     AssertEquals('every part is in the document', cLargeParts, LCount);
-    LChild := LDoc.DocumentElement.FirstChild;
+    LChild := LDoc.DocumentElement.LastChild;
     AssertEquals('the text of a part is whole', cLargePartOctets,
       Length(LChild.TextContent));
   finally
@@ -78,13 +79,14 @@ var
   LData: TJSONObject;
   LValue: string;
 begin
-  LText := '{"text":"' + StringOfChar('y', 20 * 1024 * 1024) + '","n":7}';
+  LText := '{"text":"' + StringOfChar('y', 20 * 1024 * 1024 - Length('{"text":"","n":7}')) + '","n":7}';
   LBytes := OctetsOf(LText);
   LText := '';
+  AssertEquals('the JSON is 20 MiB', 20 * 1024 * 1024, Length(LBytes));
   LData := ReadJsonObject(TStepReader.Create(LBytes, cReadChunkBytes));
   try
     LValue := LData.Get('text', '');
-    AssertEquals('the string is whole', 20 * 1024 * 1024, Length(LValue));
+    AssertEquals('the string is whole', 20 * 1024 * 1024 - Length('{"text":"","n":7}'), Length(LValue));
     AssertEquals('the member after it is read', 7, LData.Get('n', -1));
   finally
     LData.Free;

@@ -20,10 +20,18 @@ uses
   Http2.Common.Body.Streams, Http2.Common.Body.Fixtures;
 
 type
+  TInvalidCountReader = class(TBodyReaderBase)
+  public
+    InvalidCount: Integer;
+    function Read(var ABuffer; const ACount: Integer): Integer; override;
+  end;
+
   TBodyStreamsTest = class(TTestCase)
   private
     function ReadOf(const AStream: TStream; const ACount: Integer): string;
   published
+    procedure TestLimitedReader;
+    procedure TestLimitedReaderInvalidCount;
     procedure TestFillReadWaitsForTheCount;
     procedure TestSingleReadReturnsWhatTheReaderGives;
     procedure TestEndGivesZeroAndRepeats;
@@ -40,6 +48,74 @@ type
   end;
 
 implementation
+
+function TInvalidCountReader.Read(var ABuffer; const ACount: Integer): Integer;
+begin
+  if InvalidCount < 0 then
+    Result := -1
+  else
+    Result := ACount + 1;
+end;
+
+procedure TBodyStreamsTest.TestLimitedReaderInvalidCount;
+var
+  Source: TInvalidCountReader;
+  R: IBodyReader;
+  B: array[0..7] of Byte;
+  Raised: Boolean;
+  Limit, Mode: Integer;
+begin
+  for Limit := 0 to 1 do
+    for Mode := -1 to 0 do
+    begin
+      Source := TInvalidCountReader.Create;
+      Source.InvalidCount := Mode;
+      R := LimitBodyReader(Source, Limit);
+      Raised := False;
+      try
+        R.Read(B, SizeOf(B));
+      except
+        on EBodyFormatError do Raised := True;
+      end;
+      AssertTrue('invalid source count raises a format error', Raised);
+    end;
+end;
+
+procedure TBodyStreamsTest.TestLimitedReader;
+var
+  R: IBodyReader;
+  B: array[0..7] of Byte;
+  Raised: Boolean;
+begin
+  R := LimitBodyReader(TStepReader.Create(OctetsOf('abc'), 1), 3);
+  AssertEquals(1, R.Read(B, 8));
+  AssertEquals(1, R.Read(B, 8));
+  AssertEquals(1, R.Read(B, 8));
+  AssertEquals(0, R.Read(B, 8));
+  AssertEquals(0, R.Read(B, 8));
+  R := LimitBodyReader(TStepReader.Create(OctetsOf('abcd'), 8), 3);
+  AssertEquals(3, R.Read(B, 8));
+  AssertEquals(0, R.Read(B, 0));
+  Raised := False;
+  try R.Read(B, 8); except on EBodyTooLarge do Raised := True; end;
+  AssertTrue(Raised);
+  Raised := False;
+  try R.Read(B, 8); except on EBodyTooLarge do Raised := True; end;
+  AssertTrue(Raised);
+  R := LimitBodyReader(TStepReader.Create(OctetsOf(''), 1), 0);
+  AssertEquals(0, R.Read(B, 1));
+  R := LimitBodyReader(TStepReader.Create(OctetsOf('x'), 1), 0);
+  Raised := False;
+  try R.Read(B, 1); except on EBodyTooLarge do Raised := True; end;
+  AssertTrue(Raised);
+  Raised := False;
+  try R := LimitBodyReader(nil, -1); except on EArgumentOutOfRangeException do Raised := True; end;
+  AssertTrue(Raised);
+  R := LimitBodyReader(TFailingReader.Create(OctetsOf('a'), 0), 2);
+  Raised := False;
+  try R.Read(B, 1); except on TProbeError do Raised := True; end;
+  AssertTrue(Raised);
+end;
 
 function TBodyStreamsTest.ReadOf(const AStream: TStream; const ACount: Integer): string;
 var
