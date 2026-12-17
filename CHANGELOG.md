@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0 — in development
+
+- Development follows the 0.36.0 source release.
+
 ## 0.36.0 — 2026-12-17 (source release)
 
 - The common and client JSON and XML body readers accept up to 20 MiB
