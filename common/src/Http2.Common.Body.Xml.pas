@@ -22,6 +22,11 @@ uses
   Http2.Common.Body, Http2.Common.Body.Streams;
 
 type
+  TXmlHeadBuffer = class(TChunkBuffer)
+  public
+    property Capacity;
+  end;
+
   /// the writer of an XML body; the body is the serialization of the document
   // - the caller owns the document and keeps it until the body ends
   TXmlBodyWriter = class(TSerializedBodyWriter)
@@ -34,11 +39,12 @@ type
   end;
 
 /// parse AText as XML and give the document; the caller owns the result
-// - a text that is not well-formed raises EBodyFormatError
+// - a text that is not well-formed or has a document type raises EBodyFormatError
 function ParseXml(const AText: string): TXMLDocument;
 
 /// read the body to its end, parse it as XML and give the document; the caller owns the result
-// - a body that is not well-formed raises EBodyFormatError
+// - a body that is not well-formed or has a document type raises EBodyFormatError
+// - a body over 20 MiB raises EBodyTooLarge
 // - an exception of the reader passes to the caller; it is not a format error
 function ReadXml(AReader: IBodyReader): TXMLDocument;
 
@@ -47,10 +53,6 @@ function ReadXml(AReader: IBodyReader): TXMLDocument;
 function XmlBodyWriter(const ADoc: TXMLDocument): IBodyWriter;
 
 implementation
-
-const
-  /// the octets that ReadXml reads to find the end of the XML declaration
-  cXmlPrologBytes = 1024;
 
 /// case-insensitive index of ASub in S, searching from AStart (1-based);
 /// 0 when not found
@@ -158,66 +160,140 @@ end;
 
 { module routines }
 
-function ParseXml(const AText: string): TXMLDocument;
+function ParseStream(const AStream: TStream; const AReaderStream: TReaderStream): TXMLDocument;
 var
-  LStream: TStringStream;
-  LDoc: TXMLDocument;
+  Parser: TDOMParser;
+  Source: TXMLInputSource;
+  Doc: TXMLDocument;
 begin
-  LDoc := nil;
-  LStream := TStringStream.Create(NormalizeXmlDeclarationEncoding(AText));
+  Doc := nil;
+  Parser := TDOMParser.Create;
   try
+    Parser.Options.DisallowDoctype := True;
+    Source := TXMLInputSource.Create(AStream);
     try
-      ReadXMLFile(LDoc, LStream);
-    except
-      on E: Exception do
-      begin
-        LDoc.Free;
-        raise EBodyFormatError.Create('body is not well-formed XML: ' + E.Message);
-      end;
-    end;
-  finally
-    LStream.Free;
-  end;
-  Result := LDoc;
-end;
-
-function ReadXml(AReader: IBodyReader): TXMLDocument;
-var
-  LHead: TChunkBuffer;
-  LStream: TReaderStream;
-  LDoc: TXMLDocument;
-  LMore: Boolean;
-begin
-  LDoc := nil;
-  LHead := TChunkBuffer.Create;
-  try
-    // the declaration is in the first octets; the unit reads them before the parser starts
-    repeat
-      LMore := AReader.ReadChunk(LHead);
-    until (not LMore) or (LHead.Size >= cXmlPrologBytes) or
-          (Pos('?>', BufferText(LHead)) > 0);
-    LStream := TReaderStream.Create(AReader, True);
-    try
-      LStream.PushBack(TextOctets(NormalizeXmlDeclarationEncoding(BufferText(LHead))));
       try
-        ReadXMLFile(LDoc, LStream);
+        Parser.Parse(Source, Doc);
       except
         on E: Exception do
         begin
-          LDoc.Free;
-          // an error of the reader is not a format error: it passes unchanged
-          if LStream.ReaderFailed then
+          Doc.Free;
+          if (AReaderStream <> nil) and AReaderStream.ReaderFailed then
             raise;
           raise EBodyFormatError.Create('body is not well-formed XML: ' + E.Message);
         end;
       end;
     finally
-      LStream.Free;
+      Source.Free;
     end;
   finally
-    LHead.Free;
+    Parser.Free;
   end;
-  Result := LDoc;
+  Result := Doc;
+end;
+
+function ParseXml(const AText: string): TXMLDocument;
+var
+  Stream: TStringStream;
+begin
+  Stream := TStringStream.Create(NormalizeXmlDeclarationEncoding(AText));
+  try
+    Result := ParseStream(Stream, nil);
+  finally
+    Stream.Free;
+  end;
+end;
+
+function ReadXml(AReader: IBodyReader): TXMLDocument;
+const
+  Prefix = '<?xml';
+var
+  Limited: IBodyReader;
+  Head: TXmlHeadBuffer;
+  Stream: TReaderStream;
+  B: Byte;
+  N, PrefixIndex, I, Capacity, Required: Integer;
+  Chunk: array[0..cReadChunkBytes - 1] of Byte;
+  Done: Boolean;
+  HasDeclaration, PreviousQuestion: Boolean;
+begin
+  Limited := LimitBodyReader(AReader, cMaxStructuredBodyBytes);
+  Head := TXmlHeadBuffer.Create;
+  try
+    N := Limited.Read(B, 1);
+    if N > 0 then
+    begin
+      Head.WriteBuffer(B, 1);
+      if B = $EF then
+      begin
+        N := Limited.Read(B, 1);
+        if N > 0 then Head.WriteBuffer(B, 1);
+        if (N > 0) and (B = $BB) then
+        begin
+          N := Limited.Read(B, 1);
+          if N > 0 then Head.WriteBuffer(B, 1);
+          if (N = 0) or (B <> $BF) then N := 0;
+        end
+        else N := 0;
+        if N > 0 then
+        begin
+          N := Limited.Read(B, 1);
+          if N > 0 then Head.WriteBuffer(B, 1);
+        end;
+      end;
+    end;
+    HasDeclaration := N > 0;
+    PrefixIndex := 1;
+    while HasDeclaration and (PrefixIndex <= Length(Prefix)) do
+    begin
+      if Char(B) <> Prefix[PrefixIndex] then
+        HasDeclaration := False
+      else
+      begin
+        Inc(PrefixIndex);
+        N := Limited.Read(B, 1);
+        if N > 0 then Head.WriteBuffer(B, 1)
+        else HasDeclaration := False;
+      end;
+    end;
+    HasDeclaration := HasDeclaration and (Char(B) in [#9, #10, #13, ' ']);
+    PreviousQuestion := False;
+    Done := False;
+    while HasDeclaration and not Done do
+    begin
+      N := Limited.Read(Chunk[0], SizeOf(Chunk));
+      if N = 0 then Break;
+      Required := Head.Size + N;
+      if Required > Head.Capacity then
+      begin
+        Capacity := Head.Capacity * 2;
+        if Capacity < Required then Capacity := Required;
+        if Capacity > cMaxStructuredBodyBytes then
+          Capacity := cMaxStructuredBodyBytes;
+        Head.Capacity := Capacity;
+      end;
+      Head.WriteBuffer(Chunk[0], N);
+      for I := 0 to N - 1 do
+      begin
+        if PreviousQuestion and (Chunk[I] = Ord('>')) then
+        begin
+          Done := True;
+          Break;
+        end;
+        PreviousQuestion := Chunk[I] = Ord('?');
+      end;
+    end;
+    Stream := TReaderStream.Create(Limited, True);
+    try
+      Stream.PushBack(TextOctets(NormalizeXmlDeclarationEncoding(BufferText(Head))));
+      FreeAndNil(Head);
+      Result := ParseStream(Stream, Stream);
+    finally
+      Stream.Free;
+    end;
+  finally
+    Head.Free;
+  end;
 end;
 
 function XmlBodyWriter(const ADoc: TXMLDocument): IBodyWriter;
