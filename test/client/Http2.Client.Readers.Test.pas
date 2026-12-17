@@ -59,6 +59,9 @@ type
     procedure TestJsonObjectReaderRejectsNonObject;
     procedure TestJsonObjectReaderRejectsInvalidJson;
     procedure TestJsonReaderRejectsWrongType;
+    procedure TestJsonReaderWrongTypeErrorCode;
+    procedure TestStructuredReadersRejectLargeBody;
+    procedure TestXmlReaderRejectsDoctype;
     procedure TestXmlDocumentReaderParsesDocument;
     procedure TestXmlDocumentReaderAcceptsUsAsciiDeclaration;
     procedure TestXmlDocumentReaderAcceptsUsAsciiCaseInsensitive;
@@ -150,6 +153,88 @@ begin
 end;
 
 { tests }
+
+procedure TReadersTest.TestJsonReaderWrongTypeErrorCode;
+var
+  Reader: TJsonReader<TJSONArray>;
+  Value: TJSONArray;
+  Raised: Boolean;
+begin
+  Raised := False;
+  try
+    Value := TJsonReader<TJSONArray>.Parse('{}');
+    Value.Free;
+  except
+    on E: EHttpProtocolError do
+      Raised := E.ErrorCode = ecProtocolError;
+  end;
+  AssertTrue('Parse gives protocol error code', Raised);
+  Reader := TJsonReader<TJSONArray>.Create;
+  try
+    Raised := False;
+    try
+      Value := Reader.Read(RespOf('{}'));
+      Value.Free;
+    except
+      on E: EHttpProtocolError do
+        Raised := E.ErrorCode = ecProtocolError;
+    end;
+    AssertTrue('Read gives protocol error code', Raised);
+  finally
+    Reader.Free;
+  end;
+end;
+
+procedure TReadersTest.TestStructuredReadersRejectLargeBody;
+const
+  Limit = 20 * 1024 * 1024;
+  JsonPrefix = '{"x":"';
+  JsonSuffix = '"}';
+  XmlPrefix = '<r/>';
+var
+  Text: string;
+  Raised: Boolean;
+begin
+  Text := JsonPrefix + StringOfChar('x', Limit + 1 - Length(JsonPrefix) -
+    Length(JsonSuffix)) + JsonSuffix;
+  AssertEquals('JSON size', Limit + 1, Length(Text));
+  Raised := False;
+  try
+    ReadJsonObject(RespOf(Text)).Free;
+  except
+    on E: EHttpResponseTooLarge do Raised := True;
+  end;
+  AssertTrue('object size limit', Raised);
+  Raised := False;
+  try
+    ReadJsonData(RespOf(Text)).Free;
+  except
+    on E: EHttpResponseTooLarge do Raised := True;
+  end;
+  AssertTrue('JSON size limit', Raised);
+  Text := XmlPrefix + StringOfChar(' ', Limit + 1 - Length(XmlPrefix));
+  AssertEquals('XML size', Limit + 1, Length(Text));
+  Raised := False;
+  try
+    ReadXmlDocument(RespOf(Text)).Free;
+  except
+    on E: EHttpResponseTooLarge do Raised := True;
+  end;
+  AssertTrue('XML size limit', Raised);
+end;
+
+procedure TReadersTest.TestXmlReaderRejectsDoctype;
+var
+  Raised: Boolean;
+begin
+  Raised := False;
+  try
+    ReadXmlDocument(RespOf('<!DOCTYPE r><r/>')).Free;
+  except
+    on E: EHttpProtocolError do Raised := E.ErrorCode = ecProtocolError;
+  end;
+  AssertTrue('doctype gives protocol error', Raised);
+end;
 
 procedure TReadersTest.TestJsonObjectReaderParsesMembers;
 var

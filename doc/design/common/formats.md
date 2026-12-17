@@ -4,7 +4,7 @@ copyright: Copyright 2026 Liam Seamus Coughlin
 keywords: text, JSON, XML, body reader, body writer, TReaderStream, EBodyFormatError, fcl-json, fcl-xml, us-ascii, pushback, producer, WriteXML
 notes:
   - The text, JSON and XML helpers are in the common units. The client readers and body helpers are wrappers over them.
-  - fcl-json parses a whole text. ReadJson reads the whole body into memory before it parses.
+  - fcl-json parses a whole text. ReadJson reads at most 20 MiB into memory before it parses.
   - fcl-xml takes a short Read as the end of its input. TReaderStream gives fcl-xml full reads when its FillReads mode is on.
   - A serialized writer builds its whole document in memory when the first chunk is asked for.
   - The us-ascii declaration rule is in Http2.Common.Body.Xml.
@@ -75,6 +75,10 @@ reference to the string for as long as the writer exists.
 `ReadJson(AReader)` reads the body to its end and parses it. fcl-json parses a
 whole text, so the body is in memory before the parser starts. The memory of the
 body is freed when the call returns. The result is a value that the caller owns.
+The inclusive limit is 20 MiB, or 20,971,520 input octets. A longer body
+raises `EBodyTooLarge`. The input count includes JSON syntax and whitespace.
+The FPC 3.2.4 JSON parser has no native nesting limit. The byte limit does not
+enforce depth 100, and deep input can exhaust the process stack.
 
 `ReadJsonObject(AReader)` is `ReadJson` with a check that the value is a
 `TJSONObject`. A body that is not a JSON object raises `EBodyFormatError`.
@@ -91,12 +95,14 @@ raises `EBodyFormatError`.
 document.
 
 `ReadXml(AReader)` parses the body and gives a `TXMLDocument`. The caller owns the
-document. The reader works in two steps:
-
-1. The unit reads the first octets of the body, up to 1024 octets or the end of the
-   XML declaration, whichever comes first. It applies the us-ascii rule to them.
-2. The unit gives the octets to fcl-xml through a `TReaderStream` in its
-   `FillReads` mode, with the octets of step 1 pushed back in front of the body.
+document. The reader buffers an XML declaration through its closing `?>` and
+applies the us-ascii rule. The declaration buffer is subject to the 20 MiB
+body limit. The parser receives the buffered octets and then reads the rest
+through a `TReaderStream` in `FillReads` mode. The inclusive limit counts the
+original input octets before the declaration rewrite. A longer body raises
+`EBodyTooLarge` when the reader reaches the first excess octet. A format error
+that occurs earlier ends the read. Both `ParseXml` and `ReadXml` reject document
+type declarations with `EBodyFormatError`.
 
 fcl-xml takes a short `Read` as the end of its input. The `FillReads` mode keeps
 reading until the parser gets the count that it asks for, or the body ends. The
@@ -196,7 +202,7 @@ serializer.
 | Error | Raised by | Cause |
 | --- | --- | --- |
 | `EBodyFormatError` | the readers, the writers, `ParseJson`, `ParseXml` | a body or a value of the wrong format, or a nil value of a writer |
-| `EBodyTooLarge` | `ReadText` with a limit | a body longer than the limit |
+| `EBodyTooLarge` | `ReadText` with a limit, `ReadJson`, `ReadJsonObject`, `ReadXml` | a body longer than the limit |
 | `EStreamError` | `TReaderStream` | a Seek, a size query or a Write |
 
 An exception of a reader, such as a timeout or a closed connection, passes to the
@@ -204,7 +210,7 @@ caller unchanged in every helper. A helper does not convert it into a format err
 
 The client wrappers of the helpers turn an `EBodyFormatError` into
 `EHttpProtocolError` (`ecProtocolError`). The message keeps the text of the common
-unit, with the word `response` in front. A `ReadText` with a limit raises
+unit, with the word `response` in front. A structured reader or `ReadText` with a limit raises
 `EHttpResponseTooLarge` where the common unit raises `EBodyTooLarge`. The
 client contract is in [messages](../client/messages.md).
 
@@ -237,7 +243,7 @@ needs the `FillReads` mode, as `ReadXml` uses it.
 | --- | --- |
 | `ReadText` | the body octets, and the string of the same size |
 | `ReadJson`, `ReadJsonObject` | the body octets, the string of the same size, and the JSON tree |
-| `ReadXml` | the prolog of up to 1024 octets, and the document tree; the body is not held whole |
+| `ReadXml` | the XML declaration up to the body limit, and the document tree |
 | `TextBodyWriter` | the text, and the memory stream of the same size after the first chunk |
 | `JsonBodyWriter` | the JSON text, and the memory stream of the same size after the first chunk |
 | `XmlBodyWriter` | the serialized document in the memory stream |

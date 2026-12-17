@@ -519,6 +519,13 @@ in their `uses` clause.
   `Http2.Common.Body.Json` and `Http2.Common.Body.Xml`. `ReadXmlDocument` parses
   the body as its octets arrive. `ReadJsonObject` and `ReadJsonData` read the
   body to EOF before they parse it, because `fcl-json` needs the whole text.
+  Each Read helper accepts at most 20 MiB (20,971,520 octets) at its input.
+  This count includes syntax and whitespace and follows any body decoding.
+  A longer body raises `EHttpResponseTooLarge` when the reader reaches an
+  excess octet. The XML reader can report an earlier format error. A string passed to `Parse`
+  is already in memory and has no body size limit. Both XML paths reject
+  document type declarations. FPC 3.2.4 has no native JSON nesting limit.
+  Deep JSON can exhaust the process stack even within the byte limit.
   See [formats](../common/formats.md).
 - The returned object is **caller-owned**; the helper never caches or frees
   it.

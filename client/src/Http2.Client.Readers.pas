@@ -41,10 +41,13 @@ type
   /// non-object value (an array, a number, a bare string), raises
   /// EHttpProtocolError with ecProtocolError.
   TJsonObjectReader = class(TInterfacedObject, IResponseReader<TJSONObject>)
+  private
+    class function CheckedObject(D: TJSONData): TJSONObject; static;
   public
     /// parse AText as a JSON object; the caller owns the result
     class function Parse(const AText: string): TJSONObject; overload; static;
     /// read a response body to EOF and parse it as a JSON object
+    /// a body over 20 MiB raises EHttpResponseTooLarge
     function Read(const AResponse: IHttpResponse): TJSONObject; overload;
   end;
 
@@ -52,10 +55,13 @@ type
   /// TJSONString, TJSONNumber ...). The CALLER OWNS the result and must Free
   /// it. A body that does not parse as JSON raises EHttpProtocolError.
   TJsonReader<T: TJSONData> = class(TInterfacedObject, IResponseReader<T>)
+  private
+    class function CheckedValue(D: TJSONData): T; static;
   public
     /// parse AText as JSON and cast to T; the caller owns the result
     class function Parse(const AText: string): T; overload; static;
     /// read a response body to EOF and parse it as T
+    /// a body over 20 MiB raises EHttpResponseTooLarge
     function Read(const AResponse: IHttpResponse): T; overload;
   end;
 
@@ -70,6 +76,7 @@ type
     /// parse AText as XML; the caller owns the result
     class function Parse(const AText: string): TXMLDocument; overload; static;
     /// read a response body to EOF and parse it as XML
+    /// a body over 20 MiB raises EHttpResponseTooLarge
     function Read(const AResponse: IHttpResponse): TXMLDocument; overload;
   end;
 
@@ -116,16 +123,8 @@ end;
 
 { TJsonObjectReader }
 
-class function TJsonObjectReader.Parse(const AText: string): TJSONObject;
-var
-  D: TJSONData;
+class function TJsonObjectReader.CheckedObject(D: TJSONData): TJSONObject;
 begin
-  try
-    D := Http2.Common.Body.Json.ParseJson(AText);
-  except
-    on E: EBodyFormatError do
-      raise ProtocolErrorOf(E);
-  end;
   if not (D is TJSONObject) then
   begin
     D.Free;
@@ -135,40 +134,66 @@ begin
   Result := TJSONObject(D);
 end;
 
+class function TJsonObjectReader.Parse(const AText: string): TJSONObject;
+begin
+  try
+    Result := CheckedObject(Http2.Common.Body.Json.ParseJson(AText));
+  except
+    on E: EBodyFormatError do
+      raise ProtocolErrorOf(E);
+  end;
+end;
+
 function TJsonObjectReader.Read(const AResponse: IHttpResponse): TJSONObject;
 begin
   if AResponse = nil then
     raise EHttpProtocolError.Create('response is nil', ecInternalError);
-  Result := Parse(ReadText(AResponse));
+  try
+    Result := CheckedObject(Http2.Common.Body.Json.ReadJson(AResponse.Body));
+  except
+    on E: EBodyTooLarge do
+      raise EHttpResponseTooLarge.Create(E.Message);
+    on E: EBodyFormatError do
+      raise ProtocolErrorOf(E);
+  end;
 end;
 
 { TJsonReader<T> }
 
-class function TJsonReader<T>.Parse(const AText: string): T;
-var
-  D: TJSONData;
+class function TJsonReader<T>.CheckedValue(D: TJSONData): T;
 begin
-  // the generic body converts the error itself: a generic cannot call an implementation routine
+  if not (D is T) then
+  begin
+    D.Free;
+    raise EHttpProtocolError.Create(
+      Format('response body is not a %s', [PTypeInfo(TypeInfo(T))^.Name]),
+      ecProtocolError);
+  end;
+  Result := T(D);
+end;
+
+class function TJsonReader<T>.Parse(const AText: string): T;
+begin
   try
-    D := ParseJson(AText);
+    Result := CheckedValue(ParseJson(AText));
   except
     on E: EBodyFormatError do
       raise EHttpProtocolError.Create('response ' + E.Message, ecProtocolError);
   end;
-  if not (D is T) then
-  begin
-    D.Free;
-    raise EHttpProtocolError.CreateFmt(
-      'response body is not a %s', [PTypeInfo(TypeInfo(T))^.Name]);
-  end;
-  Result := T(D);
 end;
 
 function TJsonReader<T>.Read(const AResponse: IHttpResponse): T;
 begin
   if AResponse = nil then
     raise EHttpProtocolError.Create('response is nil', ecInternalError);
-  Result := Parse(ReadText(AResponse));
+  try
+    Result := CheckedValue(ReadJson(AResponse.Body));
+  except
+    on E: EBodyTooLarge do
+      raise EHttpResponseTooLarge.Create(E.Message);
+    on E: EBodyFormatError do
+      raise EHttpProtocolError.Create('response ' + E.Message, ecProtocolError);
+  end;
 end;
 
 { TXmlDocumentReader }
@@ -191,6 +216,8 @@ begin
   try
     Result := Http2.Common.Body.Xml.ReadXml(AResponse.Body);
   except
+    on E: EBodyTooLarge do
+      raise EHttpResponseTooLarge.Create(E.Message);
     on E: EBodyFormatError do
       raise ProtocolErrorOf(E);
   end;
