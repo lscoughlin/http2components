@@ -38,11 +38,13 @@ function ParseJson(const AText: string): TJSONData;
 
 /// read the body to its end and parse it as JSON; the caller owns the result
 // - a body that is not JSON raises EBodyFormatError
+// - a body over 20 MiB raises EBodyTooLarge
 // - an exception of the reader passes to the caller
 function ReadJson(AReader: IBodyReader): TJSONData;
 
 /// read the body to its end and parse it as a JSON object; the caller owns the result
 // - a body that is not a JSON object raises EBodyFormatError
+// - a body over 20 MiB raises EBodyTooLarge
 function ReadJsonObject(AReader: IBodyReader): TJSONObject;
 
 /// a body writer for AData; the body is the JSON text of AData
@@ -90,7 +92,7 @@ var
   LText: string;
 begin
   // fcl-json needs the whole text, so the whole body is read first
-  LBytes := ReadAllBody(AReader);
+  LBytes := ReadAllBody(LimitBodyReader(AReader, cMaxStructuredBodyBytes));
   SetLength(LText, Length(LBytes));
   if Length(LBytes) > 0 then
     Move(LBytes[0], LText[1], Length(LBytes));

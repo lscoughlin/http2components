@@ -30,6 +30,7 @@ type
     procedure TestJsonEmptyBodyRaises;
     procedure TestJsonNotObjectRaises;
     procedure TestJsonReaderErrorPasses;
+    procedure TestJsonBodyOverLimitRaises;
     procedure TestJsonWriterRefusesNil;
     procedure TestXmlRoundTripOneOctet;
     procedure TestXmlUsAsciiDeclaration;
@@ -154,6 +155,40 @@ begin
       LRaised := True;
   end;
   AssertTrue('the reader error reaches the caller', LRaised);
+end;
+
+procedure TBodyFormatsTest.TestJsonBodyOverLimitRaises;
+const
+  cLimit = 20 * 1024 * 1024;
+  cPrefix = '{"text":"';
+  cSuffix = '"}';
+var
+  LText: string;
+  LOctets: TBytes;
+  LRaised: Boolean;
+begin
+  LText := cPrefix + StringOfChar('x', cLimit + 1 - Length(cPrefix) -
+    Length(cSuffix)) + cSuffix;
+  LOctets := OctetsOf(LText);
+  LText := '';
+  AssertEquals('the body is one octet over the limit',
+    cLimit + 1, Length(LOctets));
+  LRaised := False;
+  try
+    ReadJson(TStepReader.Create(LOctets, cReadChunkBytes)).Free;
+  except
+    on E: EBodyTooLarge do
+      LRaised := True;
+  end;
+  AssertTrue('ReadJson rejects the body', LRaised);
+  LRaised := False;
+  try
+    ReadJsonObject(TStepReader.Create(LOctets, cReadChunkBytes)).Free;
+  except
+    on E: EBodyTooLarge do
+      LRaised := True;
+  end;
+  AssertTrue('ReadJsonObject rejects the body', LRaised);
 end;
 
 procedure TBodyFormatsTest.TestJsonWriterRefusesNil;
