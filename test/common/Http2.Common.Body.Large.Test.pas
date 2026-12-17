@@ -26,14 +26,45 @@ const
   cLargePartOctets = 512 * 1024;
 
 type
+  TCountingXmlReader = class(TBodyReaderBase)
+  public
+    Data: TBytes;
+    Position: Integer;
+    function Read(var Buffer; const Count: Integer): Integer; override;
+    function ReadChunk(const Buffer: TStream): Boolean; override;
+  end;
+
   TBodyLargeTest = class(TTestCase)
   published
     procedure TestTwentyMegabyteXml;
+    procedure TestXmlLimitAndDoctype;
+    procedure TestLongXmlDeclaration;
+    procedure TestXmlReaderErrors;
     procedure TestTwentyMegabyteJson;
     procedure TestTwentyMegabyteText;
   end;
 
 implementation
+
+function TCountingXmlReader.Read(var Buffer; const Count: Integer): Integer;
+begin
+  Result := Length(Data) - Position;
+  if Result > Count then Result := Count;
+  if Result > 0 then
+  begin
+    Move(Data[Position], Buffer, Result);
+    Inc(Position, Result);
+  end;
+end;
+
+function TCountingXmlReader.ReadChunk(const Buffer: TStream): Boolean;
+var N: Integer;
+begin
+  N := Length(Data) - Position;
+  if N > 0 then Buffer.WriteBuffer(Data[Position], N);
+  Inc(Position, N);
+  Result := N > 0;
+end;
 
 procedure TBodyLargeTest.TestTwentyMegabyteXml;
 var
@@ -70,6 +101,105 @@ begin
   finally
     LDoc.Free;
   end;
+end;
+
+procedure TBodyLargeTest.TestXmlLimitAndDoctype;
+var
+  Text: string;
+  Doc: TXMLDocument;
+  Raised: Boolean;
+  Reader: TCountingXmlReader;
+  Hold: IBodyReader;
+begin
+  Text := '<?xml version="1.0" encoding="us-ascii"?><root/>';
+  Text := Text + StringOfChar(' ', 20 * 1024 * 1024 + 1 - Length(Text));
+  Reader := TCountingXmlReader.Create;
+  Hold := Reader;
+  Reader.Data := OctetsOf(Text);
+  Raised := False;
+  try
+    Doc := ReadXml(Hold);
+    Doc.Free;
+  except
+    on E: EBodyTooLarge do Raised := True;
+  end;
+  AssertTrue('the excess octet is rejected', Raised);
+  AssertEquals('the input octets are counted', 20 * 1024 * 1024 + 1, Reader.Position);
+  Raised := False;
+  try
+    Doc := ParseXml('<!DOCTYPE root><root/>');
+    Doc.Free;
+  except
+    on E: EBodyFormatError do Raised := True;
+  end;
+  AssertTrue('doctype is rejected by ParseXml', Raised);
+  Raised := False;
+  try
+    Doc := ReadXml(TStepReader.Create(OctetsOf('<!DOCTYPE root><root/>'), 1));
+    Doc.Free;
+  except
+    on E: EBodyFormatError do Raised := True;
+  end;
+  AssertTrue('doctype is rejected by ReadXml', Raised);
+end;
+
+procedure TBodyLargeTest.TestLongXmlDeclaration;
+var
+  Text: string;
+  Doc: TXMLDocument;
+  Step: Integer;
+  Natural: TCountingXmlReader;
+  Hold: IBodyReader;
+begin
+  Text := '<?xml version="1.0"' + StringOfChar(' ', 18000) +
+    'encoding="us-ascii"?><root/>';
+  Natural := TCountingXmlReader.Create;
+  Hold := Natural;
+  Natural.Data := OctetsOf(Text);
+  Doc := ReadXml(Hold);
+  try
+    AssertEquals('natural reader root', 'root', Doc.DocumentElement.NodeName);
+  finally
+    Doc.Free;
+  end;
+  for Step := 0 to 1 do
+  begin
+    Doc := ReadXml(TStepReader.Create(OctetsOf(Text), 1 + Step * (cReadChunkBytes - 1)));
+    try
+      AssertEquals('root', 'root', Doc.DocumentElement.NodeName);
+    finally
+      Doc.Free;
+    end;
+  end;
+end;
+
+procedure TBodyLargeTest.TestXmlReaderErrors;
+var
+  Reader: TCountingXmlReader;
+  Hold: IBodyReader;
+  Doc: TXMLDocument;
+  Raised: Boolean;
+begin
+  Raised := False;
+  try
+    Doc := ReadXml(TFailingReader.Create(OctetsOf('<?xml version="1.0"?><r/>'), 3));
+    Doc.Free;
+  except
+    on E: TProbeError do Raised := True;
+  end;
+  AssertTrue('prolog reader error passes through', Raised);
+  Reader := TCountingXmlReader.Create;
+  Hold := Reader;
+  Reader.Data := OctetsOf('<!DOCTYPE root><root/>' + StringOfChar(' ', 100000));
+  Raised := False;
+  try
+    Doc := ReadXml(Hold);
+    Doc.Free;
+  except
+    on E: EBodyFormatError do Raised := True;
+  end;
+  AssertTrue('doctype rejected', Raised);
+  AssertTrue('tail remains unread', Reader.Position < Length(Reader.Data));
 end;
 
 procedure TBodyLargeTest.TestTwentyMegabyteJson;
