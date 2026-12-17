@@ -1,8 +1,15 @@
 # Changelog
 
-## 0.36.0 — in development
+## 0.36.0 — 2026-12-17 (source release)
 
-- Version bump after the 0.35.0 source release. No other change yet.
+- The common and client JSON and XML body readers accept up to 20 MiB
+  (20,971,520 input octets). A read beyond this limit raises `EBodyTooLarge`
+  in the common readers and `EHttpResponseTooLarge` in the client readers.
+- The XML parsers reject document type declarations. The streaming reader
+  still accepts supported XML encoding declarations across body chunks.
+- A JSON value of the wrong type now gives `ecProtocolError` in the generic
+  client reader. The FPC 3.2.4 JSON parser has no native nesting limit.
+  Deeply nested input can exhaust the process stack within the byte limit.
 
 ## 0.35.0 — 2026-12-02 (source release)
 
