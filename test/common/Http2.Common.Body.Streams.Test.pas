@@ -26,11 +26,20 @@ type
     function Read(var ABuffer; const ACount: Integer): Integer; override;
   end;
 
+  TCountingLimitReader = class(TStepReader)
+  public
+    Calls: Integer;
+    Consumed: Integer;
+    LastRequest: Integer;
+    function Read(var ABuffer; const ACount: Integer): Integer; override;
+  end;
+
   TBodyStreamsTest = class(TTestCase)
   private
     function ReadOf(const AStream: TStream; const ACount: Integer): string;
   published
     procedure TestLimitedReader;
+    procedure TestLimitedReaderConsumption;
     procedure TestLimitedReaderInvalidCount;
     procedure TestFillReadWaitsForTheCount;
     procedure TestSingleReadReturnsWhatTheReaderGives;
@@ -48,6 +57,48 @@ type
   end;
 
 implementation
+
+function TCountingLimitReader.Read(var ABuffer; const ACount: Integer): Integer;
+begin
+  Inc(Calls);
+  LastRequest := ACount;
+  Result := inherited Read(ABuffer, ACount);
+  Inc(Consumed, Result);
+end;
+
+procedure TBodyStreamsTest.TestLimitedReaderConsumption;
+var
+  Source: TCountingLimitReader;
+  R: IBodyReader;
+  B: array[0..7] of Byte;
+  Raised: Boolean;
+begin
+  Source := TCountingLimitReader.Create(OctetsOf('abcdefgh'), 8);
+  R := LimitBodyReader(Source, 3);
+  AssertEquals('the limit is read', 3, R.Read(B, SizeOf(B)));
+  AssertEquals('the request is limited', 3, Source.LastRequest);
+  AssertEquals('one source call', 1, Source.Calls);
+  AssertEquals('zero read', 0, R.Read(B, 0));
+  AssertEquals('zero read makes no source call', 1, Source.Calls);
+  Raised := False;
+  try
+    R.Read(B, SizeOf(B));
+  except
+    on EBodyTooLarge do Raised := True;
+  end;
+  AssertTrue('the excess octet raises', Raised);
+  AssertEquals('the probe asks for one octet', 1, Source.LastRequest);
+  AssertEquals('the source gives at most the limit plus one', 4, Source.Consumed);
+  AssertEquals('the probe calls the source once', 2, Source.Calls);
+  Raised := False;
+  try
+    R.Read(B, SizeOf(B));
+  except
+    on EBodyTooLarge do Raised := True;
+  end;
+  AssertTrue('the size failure repeats', Raised);
+  AssertEquals('a repeated failure makes no source call', 2, Source.Calls);
+end;
 
 function TInvalidCountReader.Read(var ABuffer; const ACount: Integer): Integer;
 begin
